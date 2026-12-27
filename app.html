@@ -123,6 +123,8 @@ const $=id=>document.getElementById(id),cv=$('c'),g=cv.getContext('2d',{alpha:fa
 let lanes=[[],[],[],[]],head=[0,0,0,0],clk=0,offset=0,raf=0,last=0,song_={},bgc,beams=[];
 let paused=false,recFrom=0,pausePos=0,resumeAt=0,fps;
 let sub='',banner=null,shake=0,fly=null;
+let charge=0,feverEnd=0,feverLeft=0;
+const FEVER_NEED=50,FEVER_TIME=8,FEVER_X=1.3;
 let ac,buf,src,key='demo',mode='',t0=0,notes=[],W,H,score=0,combo=0,best=0,judge='',hits={p:0,g:0,m:0},flash=[0,0,0,0];
 const LEAD=2.5,SPEEDS=[2.4,2,1.6,1.3,1.05];
 let FALL=1.6;
@@ -186,7 +188,7 @@ function good(n,pts){
   if(!c.left)score+=c.pot;
 }
 function bad(n,label){
-  combo=0;judge=label;sub='';
+  combo=0;charge=0;judge=label;sub='';
   const c=cz[n.c-1];if(c){c.fail=true;c.pot=0;c.left--}
 }
 function audio(){
@@ -259,7 +261,7 @@ function start(m,from=0){
       cz.push({total:s.length,from:s[0].t,to:Math.max(...s.map(n=>n.e||n.t)),left:s.length,pot:0,fail:false});
     });
   }
-  score=combo=best=0;hits={p:0,g:0,m:0};judge='';held={};sub='';banner=fly=null;shake=0;
+  score=combo=best=0;hits={p:0,g:0,m:0};judge='';held={};sub='';banner=fly=null;shake=0;charge=feverEnd=feverLeft=0;
   src=ac.createBufferSource();src.buffer=buf||demo();src.connect(ac.destination);
   src.onended=finish;
   const bpm=APP==='game'&&m==='play'?level.bpm:+$('bpm').value;
@@ -268,7 +270,7 @@ function start(m,from=0){
   if(m==='play'&&notes.length){cd=notes[0].t-FALL-4*beat;lead=Math.max(LEAD,.3-cd)}
   const skip=Math.max(0,from-3);src.start(ac.currentTime+lead,skip);t0=ac.currentTime+lead-skip;mode=m;
   awake(true);$('menu').style.display=$('res').style.display='none';$('stop').style.display='block';$('stop').textContent=m==='play'?'❚❚':'✕';$('stop').setAttribute('aria-label',m==='play'?'Tạm dừng':'Dừng ghi');
-  ['Perfect','Good','Miss','Nhả sớm','CRAZY TIME','50 COMBO!','100 COMBO!'].forEach(word);
+  ['Perfect','Good','Miss','Nhả sớm','CRAZY TIME','50 COMBO!','100 COMBO!','FEVER x1.3'].forEach(word);
   fps={n:0,at:0,v:0,worst:0,w:0,prev:0};
   song_={bpm,len:src.buffer.duration};clk=ac.currentTime-performance.now()/1000;last=0;
   cancelAnimationFrame(raf);raf=requestAnimationFrame(draw);
@@ -334,9 +336,10 @@ function tap(l,id){
   p?hits.p++:hits.g++;judge=p?'Perfect':'Good';
   sub=p?'':(t>n.t?'Muộn ':'Sớm ')+Math.round(Math.abs(t-n.t)*1000)+' ms';
   best=Math.max(best,++combo);
-  if(combo===50||combo%100===0){banner={t:combo+' COMBO!',at:performance.now()};chime([0,2,3])}
-  const x=mult(combo),pts=Math.round((p?100:60)*x);
+  if(combo%100===0){banner={t:combo+' COMBO!',at:performance.now()};chime([0,2,3])}
+  const boost=t<feverEnd,x=mult(combo)*(boost?FEVER_X:1),pts=Math.round((p?100:60)*x);
   fx(l);buzz();
+  if(!boost&&++charge>=FEVER_NEED){charge=0;feverEnd=t+FEVER_TIME;banner={t:'FEVER x1.3',at:performance.now()};chime([0,1,2,3])}
   if(n.e){n.hold=true;held[id]=n;n.p=pts+Math.round(100*x);n.snd=sfx(true,l)}else{n.done=true;sfx(false,l);good(n,pts)}
 }
 cv.addEventListener('pointerdown',e=>{e.preventDefault();tap(Math.min(3,Math.floor(e.clientX/W*4)),e.pointerId)});
@@ -355,7 +358,7 @@ $('rec').onclick=()=>start('rec');$('play').onclick=()=>start('play');
 $('stop').onclick=()=>mode==='play'?pause():finish();
 function pause(){
   if(mode!=='play'||paused)return;
-  pausePos=now()+offset;paused=true;
+  pausePos=now()+offset;paused=true;feverLeft=Math.max(0,feverEnd-now());
   for(const id in held){const n=held[id];delete held[id];if(!n.done){n.done=true;n.snd();good(n,n.p)}}
   src.onended=null;try{src.stop()}catch(e){}
   cancelAnimationFrame(raf);awake(false);$('pause').hidden=false;
@@ -365,7 +368,7 @@ function resume(){
   const from=Math.max(0,pausePos-2),wait=.3+Math.max(0,-pausePos);
   src=ac.createBufferSource();src.buffer=buf||demo();src.connect(ac.destination);src.onended=finish;
   src.start(ac.currentTime+wait,from);t0=ac.currentTime+wait-from;
-  clk=ac.currentTime-performance.now()/1000;last=0;paused=false;resumeAt=pausePos;
+  clk=ac.currentTime-performance.now()/1000;last=0;paused=false;resumeAt=pausePos;if(feverLeft)feverEnd=pausePos-offset+feverLeft;
   awake(true);$('pause').hidden=true;raf=requestAnimationFrame(draw);
 }
 $('resume').onclick=resume;$('quit').onclick=()=>finish();
@@ -478,7 +481,7 @@ function draw(ts){
   if(cc&&!cc.fail){
     g.fillStyle=`hsla(${hue},100%,55%,${.1+.07*Math.abs(Math.sin(3.1416*t/beat))})`;g.fillRect(0,0,W,H);
   }
-  const nowMs=performance.now(),hot=cc&&!cc.fail,fever=combo>=50;
+  const nowMs=performance.now(),hot=cc&&!cc.fail,fever=mode==='play'&&t<feverEnd;
   if(mode==='play')crazyEvents(t);
   g.save();
   const sk=nowMs-shake;
@@ -535,8 +538,9 @@ function draw(ts){
   if(mode==='play'){
     const fw=W*.44,fx0=(W-fw)/2;
     g.fillStyle='#33245f';g.fillRect(fx0,88,fw,6);
-    g.fillStyle=fever?`hsl(${25+Math.sin(ts/120)*20},100%,55%)`:'#38e1d6';g.fillRect(fx0,88,fw*Math.min(1,combo/50),6);
-    if(fever)print('FEVER',W/2,110,18,'#ff9d00');
+    g.fillStyle=fever?`hsl(${25+Math.sin(ts/120)*20},100%,55%)`:'#38e1d6';
+    g.fillRect(fx0,88,fw*(fever?Math.min(1,(feverEnd-t)/FEVER_TIME):charge/FEVER_NEED),6);
+    if(fever)print('FEVER x'+FEVER_X+' · '+Math.ceil(Math.min(FEVER_TIME,feverEnd-t))+'s',W/2,110,18,'#ff9d00');
   }
   if(cc){
     if(cc.fail){
