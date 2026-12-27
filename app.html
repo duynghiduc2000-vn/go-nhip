@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Gõ nhịp 4 cột</title>
+<meta name="claude:search" content="Game bấm theo nhịp 4 cột trên điện thoại, kiểu piano tiles. Người chơi chọn nhạc, tự ghi nhịp bằng cách gõ, rồi chơi lại với nốt rơi từ trên xuống.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<style>
+:root{box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0);--bg:#1d1238;--fg:#f4efff;--a:#38e1d6;--b:#ff5fa2}
+*{box-sizing:inherit;margin:0}
+html,body{height:100%;overflow:hidden}
+body{background:var(--bg);color:var(--fg);font:16px system-ui,sans-serif;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:none}
+canvas{display:block;width:100%;height:100%}
+#menu{position:absolute;inset:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0);background:var(--bg);padding:20px;overflow:auto;touch-action:pan-y}
+#menu>div{max-width:420px;margin:auto;display:grid;gap:14px}
+h1{font-size:2rem}
+button,input[type=number],input[type=file]{font:inherit;width:100%;padding:13px;border-radius:10px;border:2px solid var(--a);background:none;color:inherit}
+button{font-weight:700}
+#play{background:var(--a);color:var(--bg)}
+#rec{border-color:var(--b)}
+input[type=range]{width:100%}
+#stop{position:absolute;right:10px;top:calc(env(safe-area-inset-top,0px) + 10px);width:auto;padding:8px 14px;display:none}
+#czb{position:absolute;left:10px;top:calc(env(safe-area-inset-top,0px) + 10px);width:auto;padding:8px 14px;display:none;border-color:#ffd23f;color:#ffd23f}
+input:not([type]),select{font:inherit;width:100%;padding:12px;border-radius:10px;border:2px solid var(--a);background:var(--bg);color:var(--fg)}
+#list{display:grid;gap:10px}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<button id="stop">Dừng</button>
+<button id="czb">Bật Crazy</button>
+<div id="menu"><div>
+<h1>Gõ nhịp 4 cột</h1>
+<p id="msg" role="status"></p>
+<label>Chọn bài nhạc trong máy (bỏ trống thì dùng nhạc mẫu)<input type="file" id="file" accept="audio/*"></label>
+<div id="list"></div>
+<label class="mk">Tên bài<input id="name"></label>
+<label class="mk">Độ khó<select id="star"><option value="1">1 sao</option><option value="2">2 sao</option><option value="3" selected>3 sao</option><option value="4">4 sao</option><option value="5">5 sao</option></select></label>
+<button id="rec">Ghi nhịp</button>
+<button id="play">Chơi</button>
+<button id="exp" class="mk">Xuất file màn chơi</button>
+<label class="mk">BPM để nốt tự hút vào nhịp (0 là tắt)<input type="number" id="bpm" value="0" min="0" max="300" inputmode="numeric"></label>
+<label>Chỉnh độ trễ: <b id="ov">0</b> ms<input type="range" id="off" min="-300" max="300" step="10" value="0"></label>
+<p>Nếu bạn hay bị chậm, kéo sang phải. Hay bị sớm, kéo sang trái.</p>
+</div></div>
+<script>
+const $=id=>document.getElementById(id),cv=$('c'),g=cv.getContext('2d');
+let ac,buf,src,key='demo',mode='',t0=0,notes=[],W,H,score=0,combo=0,best=0,judge='',hits={p:0,g:0,m:0},flash=[0,0,0,0];
+const FALL=2.4,LEAD=2.5;
+const load=k=>{try{return JSON.parse(localStorage.getItem('nhip:'+k))}catch(e){return null}};
+const save=(k,v)=>{try{localStorage.setItem('nhip:'+k,JSON.stringify(v));return true}catch(e){return false}};
+const demoChart=()=>Array.from({length:28},(_,i)=>({t:2+i,l:[0,1,2,3,2,1,3,0][i%8]})).map((n,i)=>i%4===3?{...n,e:n.t+.7}:n);
+let held={},cz=[],crazy=0,seg=0;
+function setCrazy(v){
+  crazy=v;
+  $('czb').textContent=v?'Tắt Crazy':'Bật Crazy';
+  $('czb').style.background=v?'#ffd23f':'none';
+  $('czb').style.color=v?'#1d1238':'#ffd23f';
+}
+$('czb').addEventListener('pointerdown',()=>setCrazy(crazy?0:++seg));
+function sfx(hold){
+  const o=ac.createOscillator(),v=ac.createGain(),s=ac.currentTime;
+  o.type=hold?'sawtooth':'triangle';o.frequency.setValueAtTime(hold?330:1175,s);
+  if(hold)o.frequency.linearRampToValueAtTime(660,s+1.5);
+  v.gain.setValueAtTime(hold?.14:.4,s);
+  if(!hold)v.gain.exponentialRampToValueAtTime(.001,s+.12);
+  o.connect(v);v.connect(ac.destination);o.start(s);
+  if(!hold)o.stop(s+.13);
+  return()=>{v.gain.setTargetAtTime(0,ac.currentTime,.02);o.stop(ac.currentTime+.1)};
+}
+function good(n,pts){
+  const c=cz[n.c-1];
+  if(!c){score+=pts;return}
+  c.left--;
+  if(c.fail)return;
+  c.pot+=pts*2;
+  if(!c.left){score+=c.pot;judge='Crazy +'+c.pot}
+}
+function bad(n,label){
+  combo=0;judge=label;
+  const c=cz[n.c-1];if(c){c.fail=true;c.pot=0;c.left--}
+}
+function audio(){
+  if(!ac){ac=new (window.AudioContext||window.webkitAudioContext)();try{navigator.audioSession.type='playback'}catch(e){}}
+  ac.resume();
+}
+function demo(){
+  const r=ac.sampleRate,b=ac.createBuffer(1,r*31,r),d=b.getChannelData(0);
+  for(let n=0;n<60;n++){
+    const s=Math.floor(n*.5*r),f=[110,220,165,220][n%4];
+    for(let i=0;i<r*.25&&s+i<d.length;i++)d[s+i]+=Math.sin(6.283*f*i/r)*Math.exp(-i/(r*.07))*.6;
+  }
+  return b;
+}
+$('file').onchange=async e=>{
+  const f=e.target.files[0];buf=null;key='demo';
+  if(!f){$('msg').textContent='Đang dùng nhạc mẫu.';return}
+  audio();$('msg').textContent='Đang mở bài nhạc…';
+  $('play').disabled=$('rec').disabled=true;
+  try{
+    buf=await ac.decodeAudioData(await f.arrayBuffer());key=f.name;song=f;
+    $('name').value=f.name.replace(/\.[^.]+$/,'');$('bpm').value=detect(buf);
+    $('msg').textContent=load(key)?'Bài này đã có nhịp, bấm Chơi.':'Bài này chưa có nhịp, bấm Ghi nhịp trước.';
+  }catch(err){$('msg').textContent='Không mở được file này. Hãy thử file mp3 hoặc m4a.';e.target.value=''}
+  $('play').disabled=$('rec').disabled=false;
+};
+$('off').oninput=e=>{$('ov').textContent=e.target.value;save('_off',+e.target.value)};
+$('off').value=load('_off')||0;$('ov').textContent=$('off').value;
+const now=()=>ac.currentTime-t0-$('off').value/1000;
+function start(m){
+  audio();
+  if(m==='play'){
+    const c=APP==='game'?level&&level.notes:load(key)||(key==='demo'?demoChart():null);
+    if(!c){$('msg').textContent='Bài này chưa có nhịp, bấm Ghi nhịp trước.';return}
+    notes=c.map(n=>({...n})).sort((a,b)=>a.t-b.t);
+    notes.forEach((n,i)=>{const x=notes.slice(i+1).find(m=>m.l===n.l);n.d=Math.max(.08,Math.min(.42,x?(x.t-n.t)*.85:.42))});
+  }else notes=[];
+  cz=[];
+  setCrazy(0);seg=0;$('czb').style.display=m==='rec'?'block':'none';
+  if(m==='play'){
+    if(!notes.some(n=>n.c))[[.25,.4],[.65,.8]].forEach(([a,b],k)=>notes.slice(Math.floor(notes.length*a),Math.ceil(notes.length*b)).forEach(n=>n.c=k+1));
+    [...new Set(notes.map(n=>n.c).filter(Boolean))].sort((a,b)=>a-b).forEach((id,k)=>{
+      const s=notes.filter(n=>n.c===id);
+      s.forEach(n=>n.c=k+1);
+      cz.push({from:s[0].t,to:Math.max(...s.map(n=>n.e||n.t)),left:s.length,pot:0,fail:false});
+    });
+  }
+  score=combo=best=0;hits={p:0,g:0,m:0};judge='';
+  src=ac.createBufferSource();src.buffer=buf||demo();src.connect(ac.destination);
+  src.onended=finish;
+  t0=ac.currentTime+LEAD;src.start(t0);mode=m;
+  $('menu').style.display='none';$('stop').style.display='block';
+}
+function finish(){
+  if(!mode)return;
+  for(const id in held)release(id);
+  const m=mode;mode='';src.onended=null;try{src.stop()}catch(e){}
+  if(m==='rec'){
+    const bpm=+$('bpm').value;
+    if(bpm>0&&notes.length){
+      const step=30/bpm,a=notes[0].t,seen={};
+      notes.forEach(n=>{n.t=a+Math.round((n.t-a)/step)*step;if(n.e)n.e=Math.max(n.t+step,a+Math.round((n.e-a)/step)*step)});
+      notes=notes.filter(n=>{const k=n.l+'_'+n.t.toFixed(3);return seen[k]?false:(seen[k]=true)});
+    }
+    $('msg').textContent=!notes.length?'Chưa ghi được nốt nào.':save(key,notes)?`Đã lưu ${notes.length} nốt. Bấm Chơi để thử.`:'Trình duyệt không cho lưu nhịp.';
+  }else $('msg').textContent=`Điểm ${score}. Perfect ${hits.p}, Good ${hits.g}, trượt ${hits.m}, combo cao nhất ${best}.`;
+  $('menu').style.display='';$('stop').style.display='none';$('czb').style.display='none';
+}
+function release(id){
+  const n=held[id];if(!n)return;
+  delete held[id];
+  const t=now();
+  if(mode==='rec'){if(t-n.t>=.35)n.e=t;return}
+  if(n.done)return;
+  n.done=true;
+  n.snd();
+  if(t>=n.e-.2)good(n,n.p+100);else bad(n,'Nhả sớm');
+}
+function tap(l,id){
+  if(!mode)return;
+  flash[l]=1;
+  const t=now();
+  if(mode==='rec'){if(t>=0){const r={t,l};if(crazy)r.c=crazy;notes.push(r);held[id]=r}return}
+  const n=notes.find(n=>!n.done&&!n.hold&&n.l===l&&Math.abs(n.t-t)<=.2);
+  if(!n)return;
+  const p=Math.abs(n.t-t)<=.09;
+  p?hits.p++:hits.g++;judge=p?'Perfect':'Good';
+  best=Math.max(best,++combo);
+  const pts=(p?100:60)+Math.min(combo,50);
+  if(n.e){n.hold=true;held[id]=n;n.p=pts;n.snd=sfx(true)}else{n.done=true;sfx(false);good(n,pts)}
+}
+cv.addEventListener('pointerdown',e=>{e.preventDefault();tap(Math.min(3,Math.floor(e.clientX/W*4)),e.pointerId)});
+addEventListener('pointerup',e=>release(e.pointerId));
+addEventListener('pointercancel',e=>release(e.pointerId));
+addEventListener('contextmenu',e=>e.preventDefault());
+addEventListener('keyup',e=>release(e.key));
+addEventListener('keydown',e=>{const i='dfjk'.indexOf(e.key);if(i>=0&&!e.repeat)tap(i,e.key)});
+$('rec').onclick=()=>start('rec');$('play').onclick=()=>start('play');$('stop').onclick=finish;
+document.addEventListener('visibilitychange',()=>{if(document.hidden)finish()});
+function size(){const d=devicePixelRatio||1;W=cv.clientWidth;H=cv.clientHeight;cv.width=W*d;cv.height=H*d;g.setTransform(d,0,0,d,0,0)}
+addEventListener('resize',size);size();
+function box(x,y,w,h,r){
+  r=Math.min(r,h/2);g.beginPath();g.moveTo(x+r,y);
+  g.arcTo(x+w,y,x+w,y+h,r);g.arcTo(x+w,y+h,x,y+h,r);g.arcTo(x,y+h,x,y,r);g.arcTo(x,y,x+w,y,r);g.closePath();
+}
+function draw(){
+  requestAnimationFrame(draw);
+  g.clearRect(0,0,W,H);
+  const w=W/4,line=H*.82,bh=Math.min(70,H*.09),t=mode?now():0;
+  for(let i=0;i<4;i++){
+    const col=i===1||i===2?'#ff5fa2':'#38e1d6';
+    g.fillStyle=col;
+    g.globalAlpha=.08+flash[i]*.35;g.fillRect(i*w+1,0,w-2,H);
+    g.globalAlpha=flash[i];box(i*w+6,line-bh/2,w-12,bh,14);g.fill();
+    g.globalAlpha=1;g.strokeStyle=col;g.lineWidth=4;g.shadowColor=col;g.shadowBlur=8+flash[i]*30;g.stroke();g.shadowBlur=0;
+    flash[i]*=.85;
+    if(mode==='play')for(const n of notes)if(n.l===i&&!n.done){
+      const y=n.hold?line:line-(n.t-t)/FALL*line;
+      if(n.hold){flash[i]=1;if(t>=n.e){n.done=true;n.snd();good(n,n.p+100)}}
+      if(n.e){
+        const top=line-(n.e-t)/FALL*line;
+        if(y>top){g.fillStyle=col;g.globalAlpha=.55;box(i*w+w*.28,top,w*.44,y-top,12);g.fill();g.globalAlpha=1}
+      }
+      const h=Math.min(bh,n.d/FALL*line);
+      if(!n.hold&&t-n.t>.2){n.done=true;hits.m++;bad(n,'Trượt')}
+      else if(y>-h){
+        const gr=g.createLinearGradient(0,y-h/2,0,y+h/2);
+        gr.addColorStop(0,'#fff');gr.addColorStop(.35,n.c?'#ffd23f':col);gr.addColorStop(1,n.c?'#d9820f':i===1||i===2?'#a52a6b':'#12857f');
+        g.fillStyle=gr;g.shadowColor=col;g.shadowBlur=18;
+        box(i*w+8,y-h/2,w-16,h,14);g.fill();g.shadowBlur=0;
+        g.fillStyle='rgba(255,255,255,.6)';box(i*w+18,y-h*.3,w-36,h*.14,4);g.fill();
+        g.fillStyle=col;
+      }
+    }
+  }
+  if(!mode)return;
+  g.fillStyle='#f4efff';g.textAlign='center';
+  g.font='bold 30px system-ui';
+  g.fillText(mode==='rec'?`Đang ghi: ${notes.length} nốt`:score,W/2,90);
+  g.font='bold 22px system-ui';
+  const c=cz.find(c=>t>=c.from-1&&t<=c.to+.3);
+  if(c){
+    g.fillStyle='#ffd23f';
+    g.fillText('Crazy time x2',W/2,H*.2);
+    g.fillText(c.fail?'Mất điểm Crazy':'Chờ cộng: '+c.pot,W/2,H*.2+30);
+    g.fillStyle='#f4efff';
+  }
+  if(mode==='play'&&judge)g.fillText(`${judge}  x${combo}`,W/2,H*.4);
+  if(t<0)g.fillText('Chuẩn bị…',W/2,H*.5);
+}
+draw();
+const APP='__APP__',REPO='__REPO__';
+let song,level;
+function detect(b){
+  const d=b.getChannelData(0),H0=512,e=[];
+  for(let i=0;i+H0<=d.length;i+=H0){let x=0;for(let j=0;j<H0;j++)x+=d[i+j]*d[i+j];e.push(Math.sqrt(x))}
+  const o=e.map((v,i)=>Math.max(0,v-(e[i-1]||0)));
+  let best=0,bpm=120;
+  for(let q=70;q<=180;q++){
+    const lag=60/q*b.sampleRate/H0,a=Math.floor(lag),f=lag-a;let sum=0;
+    for(let i=0;i+a+1<o.length;i++)sum+=o[i]*(o[i+a]*(1-f)+o[i+a+1]*f);
+    sum/=o.length-a;
+    if(sum>best){best=sum;bpm=q}
+  }
+  return bpm;
+}
+const say=t=>$('msg').textContent=t;
+$('exp').onclick=async()=>{
+  const notes=load(key);
+  if(!song||!notes){say('Hãy chọn nhạc và ghi nhịp trước.');return}
+  const audioData=await new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result);f.readAsDataURL(song)});
+  const title=($('name').value||'bai').replace(/[\\/:*?"<>|#%]/g,'-'),stars=+$('star').value;
+  const data=JSON.stringify({title,stars,bpm:+$('bpm').value,notes,audio:audioData}),name=stars+'sao_'+title+'.json';
+  try{
+    const P=window.Capacitor&&Capacitor.Plugins;
+    if(P&&P.Filesystem){
+      const r=await P.Filesystem.writeFile({path:name,data,directory:'CACHE',encoding:'utf8'});
+      await P.Share.share({files:[r.uri]});
+    }else{
+      const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data]));a.download=name;a.click();
+    }
+  }catch(e){say('Chưa xuất được file. Hãy thử lại.')}
+};
+async function open_(url){
+  audio();say('Đang tải bài…');
+  try{
+    level=await (await fetch(url)).json();
+    buf=await ac.decodeAudioData(await (await fetch(level.audio)).arrayBuffer());
+    key=level.title;start('play');say('');
+  }catch(e){say('Không tải được bài này.')}
+}
+async function list(){
+  say('Đang lấy danh sách bài…');
+  try{
+    const r=await fetch('https://api.github.com/repos/'+REPO+'/contents/levels');
+    if(!r.ok)throw 0;
+    const files=(await r.json()).filter(f=>f.name.endsWith('.json'));
+    $('list').replaceChildren(...files.map(f=>{
+      const m=f.name.match(/^([1-5])sao_(.*)\.json$/),b=document.createElement('button');
+      b.textContent=m?m[2]+'  '+'★'.repeat(+m[1]):f.name;b.onclick=()=>open_(f.download_url);return b;
+    }));
+    say(files.length?'Chọn một bài để chơi.':'Chưa có bài nào trong thư mục levels.');
+  }catch(e){say('Chưa lấy được danh sách. Kiểm tra mạng, repo phải công khai và có thư mục levels.')}
+}
+document.querySelector('h1').textContent=APP==='game'?'Gõ Nhịp':'Tạo Nhạc';
+if(APP==='game'){
+  document.querySelectorAll('.mk,#rec,#play,#file').forEach(x=>(x.id==='file'?x.parentNode:x).style.display='none');
+  list();
+}
+</script>
+</body>
+</html>
