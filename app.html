@@ -29,19 +29,28 @@ button{border-radius:999px;box-shadow:0 0 14px rgba(56,225,214,.35)}
 button:active{transform:scale(.96)}
 #play{background:linear-gradient(90deg,var(--a),#8af7ef);border:0}
 #list button{background:linear-gradient(90deg,#3a1f70,#6a2470);border-color:var(--b);text-align:left}
+#res{position:absolute;inset:0;display:none;place-content:center;padding:24px;overflow:auto;touch-action:pan-y;background:linear-gradient(160deg,#0c0724,#2a1457 60%,#4a1a63)}
+#res>div{width:min(360px,calc(100vw - 48px));display:grid;gap:18px;text-align:center}
+#total{font-size:3.6rem;font-weight:900;color:#ffd23f}
+#stats{display:grid;grid-template-columns:1fr auto;gap:10px;text-align:left;font-size:1.2rem}
+#stats dd{text-align:right;font-weight:800}
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
 <button id="stop">Dừng</button>
-<button id="czb">Bật Crazy</button>
+<div id="res"><div>
+<h1>Tổng kết</h1>
+<div id="total"></div>
+<dl id="stats"></dl>
+<button id="ok">OK</button>
+</div></div>
 <div id="menu"><div>
 <h1>Gõ nhịp 4 cột</h1>
 <p id="msg" role="status"></p>
 <label>Chọn bài nhạc trong máy (bỏ trống thì dùng nhạc mẫu)<input type="file" id="file" accept="audio/*"></label>
 <div id="list"></div>
 <label class="mk">Tên bài<input id="name"></label>
-<label class="mk">Độ khó<select id="star"><option value="1">1 sao</option><option value="2">2 sao</option><option value="3" selected>3 sao</option><option value="4">4 sao</option><option value="5">5 sao</option></select></label>
 <button id="rec">Ghi nhịp</button>
 <button id="play">Chơi</button>
 <button id="exp" class="mk">Xuất file màn chơi</button>
@@ -57,13 +66,6 @@ const load=k=>{try{return JSON.parse(localStorage.getItem('nhip:'+k))}catch(e){r
 const save=(k,v)=>{try{localStorage.setItem('nhip:'+k,JSON.stringify(v));return true}catch(e){return false}};
 const demoChart=()=>Array.from({length:28},(_,i)=>({t:2+i,l:[0,1,2,3,2,1,3,0][i%8]})).map((n,i)=>i%4===3?{...n,e:n.t+.7}:n);
 let held={},cz=[],crazy=0,seg=0;
-function setCrazy(v){
-  crazy=v;
-  $('czb').textContent=v?'Tắt Crazy':'Bật Crazy';
-  $('czb').style.background=v?'#ffd23f':'none';
-  $('czb').style.color=v?'#1d1238':'#ffd23f';
-}
-$('czb').addEventListener('pointerdown',()=>setCrazy(crazy?0:++seg));
 let parts=[],pop=0,beat=.5,cd=0;
 const locked=n=>n.c&&cz[n.c-1]&&cz[n.c-1].fail;
 function fx(l){
@@ -137,9 +139,14 @@ function start(m){
     notes.forEach((n,i)=>{const x=notes.slice(i+1).find(m=>m.l===n.l);n.d=Math.max(.08,Math.min(.42,x?(x.t-n.t)*.85:.42))});
   }else notes=[];
   cz=[];
-  setCrazy(0);seg=0;$('czb').style.display=m==='rec'?'block':'none';
+  
   if(m==='play'){
-    if(!notes.some(n=>n.c))[[.25,.4],[.65,.8]].forEach(([a,b],k)=>notes.slice(Math.floor(notes.length*a),Math.ceil(notes.length*b)).forEach(n=>n.c=k+1));
+    notes.forEach(n=>delete n.c);
+    const N=notes.length,parts_=N<4?0:N<100?1:N<250?2:3,from=Math.floor(N*.1),slot=(N-from)/(parts_||1),len=Math.max(4,Math.floor(N*.12));
+    for(let k=0;k<parts_;k++){
+      const L=Math.min(len,Math.floor(slot)),a=Math.floor(from+k*slot+Math.random()*Math.max(0,slot-L));
+      notes.slice(a,a+L).forEach(n=>n.c=k+1);
+    }
     [...new Set(notes.map(n=>n.c).filter(Boolean))].sort((a,b)=>a-b).forEach((id,k)=>{
       const s=notes.filter(n=>n.c===id);
       s.forEach(n=>n.c=k+1);
@@ -169,7 +176,13 @@ function finish(){
     }
     $('msg').textContent=!notes.length?'Chưa ghi được nốt nào.':save(key,notes)?`Đã lưu ${notes.length} nốt. Bấm Chơi để thử.`:'Trình duyệt không cho lưu nhịp.';
   }else $('msg').textContent=`Điểm ${score}. Perfect ${hits.p}, Good ${hits.g}, Miss ${hits.m}, combo cao nhất ${best}.`;
-  awake(false);$('menu').style.display='';$('stop').style.display='none';$('czb').style.display='none';
+  awake(false);
+  if(m==='play'){
+    const rows=[['Perfect',hits.p],['Good',hits.g],['Miss',hits.m],['Nhả sớm',hits.e||0],['Không được bấm',Math.max(0,notes.length-hits.p-hits.g-hits.m)],['Combo cao nhất',best],['Crazy time hoàn thành',cz.filter(c=>!c.left&&!c.fail).length+'/'+cz.length]];
+    $('total').textContent=score;
+    $('stats').replaceChildren(...rows.flatMap(([k,v])=>[['dt',k],['dd',v]].map(([tag,x])=>{const el=document.createElement(tag);el.textContent=x;return el})));
+    $('res').style.display='grid';
+  }else $('menu').style.display='';$('stop').style.display='none';
 }
 function release(id){
   const n=held[id];if(!n)return;
@@ -179,13 +192,13 @@ function release(id){
   if(n.done)return;
   n.done=true;
   n.snd();
-  if(t>=n.e-.2)good(n,n.p);else bad(n,'Nhả sớm');
+  if(t>=n.e-.2)good(n,n.p);else hits.e=(hits.e||0)+1,bad(n,'Nhả sớm');
 }
 function tap(l,id){
   if(!mode)return;
   flash[l]=1;
   const t=now();
-  if(mode==='rec'){if(t>=0){const r={t,l};if(crazy)r.c=crazy;notes.push(r);held[id]=r}return}
+  if(mode==='rec'){if(t>=0){const r={t,l};notes.push(r);held[id]=r}return}
   const n=notes.find(n=>!n.done&&!n.hold&&!locked(n)&&n.l===l&&Math.abs(n.t-t)<=.2);
   if(!n)return;
   const p=Math.abs(n.t-t)<=.09;
@@ -201,6 +214,7 @@ addEventListener('pointercancel',e=>release(e.pointerId));
 addEventListener('contextmenu',e=>e.preventDefault());
 addEventListener('keyup',e=>release(e.key));
 addEventListener('keydown',e=>{const i='dfjk'.indexOf(e.key);if(i>=0&&!e.repeat)tap(i,e.key)});
+$('ok').onclick=()=>{$('res').style.display='none';$('menu').style.display=''};
 $('rec').onclick=()=>start('rec');$('play').onclick=()=>start('play');$('stop').onclick=finish;
 document.addEventListener('visibilitychange',()=>{if(document.hidden)finish()});
 function size(){const d=Math.min(devicePixelRatio||1,1.5);W=cv.clientWidth;H=cv.clientHeight;cv.width=W*d;cv.height=H*d;g.setTransform(d,0,0,d,0,0)}
@@ -312,6 +326,16 @@ g.fillStyle=col;
 draw();
 const APP='__APP__',REPO='__REPO__';
 let song,level;
+function rate(a){
+  if(a.length<2)return 1;
+  const t=a.map(n=>n.t).sort((x,y)=>x-y);
+  const avg=t.length/Math.max(1,t[t.length-1]-t[0]);
+  let peak=0,j=0;
+  for(let i=0;i<t.length;i++){while(t[i]-t[j]>5)j++;peak=Math.max(peak,(i-j+1)/5)}
+  const d=Math.max(avg,peak*.7);
+  const s=d<1.2?1:d<2?2:d<3?3:d<4?4:5;
+  return Math.min(5,s+(t.length>=400?1:0));
+}
 function detect(b){
   const d=b.getChannelData(0),H0=512,e=[];
   for(let i=0;i+H0<=d.length;i+=H0){let x=0;for(let j=0;j<H0;j++)x+=d[i+j]*d[i+j];e.push(Math.sqrt(x))}
@@ -330,10 +354,11 @@ $('exp').onclick=async()=>{
   const notes=load(key);
   if(!song||!notes){say('Hãy chọn nhạc và ghi nhịp trước.');return}
   const audioData=await new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result);f.readAsDataURL(song)});
-  const title=($('name').value||'bai').replace(/[\\/:*?"<>|#%]/g,'-'),stars=+$('star').value;
+  const title=($('name').value||'bai').replace(/[\\/:*?"<>|#%]/g,'-'),stars=rate(notes);
   const data=JSON.stringify({title,stars,bpm:+$('bpm').value,notes,audio:audioData}),name=stars+'sao_'+title+'.json';
   try{
     const P=window.Capacitor&&Capacitor.Plugins;
+    say('Độ khó: '+'★'.repeat(stars));
     if(P&&P.Filesystem){
       const r=await P.Filesystem.writeFile({path:name,data,directory:'CACHE',encoding:'utf8'});
       await P.Share.share({files:[r.uri]});
