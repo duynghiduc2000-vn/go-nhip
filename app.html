@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<title>Gõ nhịp 4 cột</title>
+<title>Beat Beat</title>
 <meta name="claude:search" content="Game bấm theo nhịp 4 cột trên điện thoại, kiểu piano tiles. Người chơi chọn nhạc, tự ghi nhịp bằng cách gõ, rồi chơi lại với nốt rơi từ trên xuống.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <style>
@@ -46,7 +46,7 @@ button:active{transform:scale(.96)}
 <button id="ok">OK</button>
 </div></div>
 <div id="menu"><div>
-<h1>Gõ nhịp 4 cột</h1>
+<h1>Beat Beat</h1>
 <p id="msg" role="status"></p>
 <label>Chọn bài nhạc trong máy (bỏ trống thì dùng nhạc mẫu)<input type="file" id="file" accept="audio/*"></label>
 <div id="list"></div>
@@ -55,6 +55,8 @@ button:active{transform:scale(.96)}
 <button id="play">Chơi</button>
 <button id="exp" class="mk">Xuất file màn chơi</button>
 <label class="mk">BPM để nốt tự hút vào nhịp (0 là tắt)<input type="number" id="bpm" value="0" min="0" max="300" inputmode="numeric"></label>
+<button id="x2" class="mk">x2 BPM</button>
+<button id="d2" class="mk">Chia 2 BPM</button>
 <label>Tốc độ rơi: <b id="sv">3</b><input type="range" id="spd" min="1" max="5" value="3"></label>
 <label>Chỉnh độ trễ: <b id="ov">0</b> ms<input type="range" id="off" min="-300" max="300" step="10" value="0"></label>
 <p>Nếu bạn hay bị chậm, kéo sang phải. Hay bị sớm, kéo sang trái.</p>
@@ -141,7 +143,7 @@ function start(m){
     const c=APP==='game'?level&&level.notes:load(key)||(key==='demo'?demoChart():null);
     if(!c){$('msg').textContent='Bài này chưa có nhịp, bấm Ghi nhịp trước.';return}
     notes=c.map(n=>({...n})).sort((a,b)=>a.t-b.t);
-    let at=-1;notes.forEach(n=>{if(n.t-at<=.06)n.t=at;else at=n.t});
+    let at=-1;notes.forEach(n=>{if(n.t-at<=.025)n.t=at;else at=n.t});
     notes.forEach((n,i)=>{const x=notes.slice(i+1).find(m=>m.l===n.l);n.d=Math.max(.08,Math.min(.42,x?(x.t-n.t)*.85:.42))});
   }else notes=[];
   cz=[];
@@ -220,6 +222,8 @@ addEventListener('pointercancel',e=>release(e.pointerId));
 addEventListener('contextmenu',e=>e.preventDefault());
 addEventListener('keyup',e=>release(e.key));
 addEventListener('keydown',e=>{const i='dfjk'.indexOf(e.key);if(i>=0&&!e.repeat)tap(i,e.key)});
+const scale=k=>{const v=+$('bpm').value;$('bpm').value=Math.round(v*k);$('msg').textContent=v?'BPM: '+$('bpm').value:'Hãy chọn nhạc hoặc nhập BPM trước.'};
+$('x2').onclick=()=>scale(2);$('d2').onclick=()=>scale(.5);
 $('ok').onclick=()=>{$('res').style.display='none';$('menu').style.display=''};
 $('rec').onclick=()=>start('rec');$('play').onclick=()=>start('play');$('stop').onclick=finish;
 document.addEventListener('visibilitychange',()=>{if(document.hidden)finish()});
@@ -419,7 +423,7 @@ async function list(){
     say(files.length?'Chọn một bài để chơi.':'Chưa có bài nào trong thư mục levels.');
   }catch(e){say('Chưa lấy được danh sách. Kiểm tra mạng, repo phải công khai và có thư mục levels.')}
 }
-document.querySelector('h1').textContent=APP==='game'?'Gõ Nhịp':'Tạo Nhạc';
+document.querySelector('h1').textContent=APP==='game'?'Beat Beat':'Tạo Nhạc';
 if(APP==='game'){
   document.querySelectorAll('.mk,#rec,#play,#file').forEach(x=>(x.id==='file'?x.parentNode:x).style.display='none');
   list();
