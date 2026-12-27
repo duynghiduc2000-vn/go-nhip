@@ -27,6 +27,13 @@ jobs:
             cp ../icons/${{ matrix.app }}.png $d/ic_launcher.png
             cp ../icons/${{ matrix.app }}.png $d/ic_launcher_round.png
           done
+      - name: Dung khoa ky co dinh
+        env:
+          KEY: ${{ secrets.DEBUG_KEYSTORE }}
+        run: |
+          test -n "$KEY" || { echo "Chua co secret DEBUG_KEYSTORE"; exit 1; }
+          echo "$KEY" | base64 -d > "$GITHUB_WORKSPACE/debug.keystore"
+          echo "android { signingConfigs { debug { storeFile file('$GITHUB_WORKSPACE/debug.keystore') } } }" >> build/android/app/build.gradle
       - name: Build
         run: cd build/android && chmod +x gradlew && ./gradlew assembleDebug
       - uses: actions/upload-artifact@v4
