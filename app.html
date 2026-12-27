@@ -54,7 +54,8 @@ button:active{transform:scale(.96)}
 <button id="rec">Ghi nhịp</button>
 <button id="play">Chơi</button>
 <button id="exp" class="mk">Xuất file màn chơi</button>
-<label class="mk">BPM để nốt tự hút vào nhịp (0 là tắt)<input type="number" id="bpm" value="0" min="0" max="300" inputmode="numeric"></label>
+<label class="mk">BPM của bài<input type="number" id="bpm" value="0" min="0" max="300" inputmode="numeric"></label>
+<label class="mk"><input type="checkbox" id="snap"> Tự hút nốt vào nhịp (không nên bật nếu bài có nốt nhanh)</label>
 <button id="x2" class="mk">x2 BPM</button>
 <button id="d2" class="mk">Chia 2 BPM</button>
 <label>Tốc độ rơi: <b id="sv">3</b><input type="range" id="spd" min="1" max="5" value="3"></label>
@@ -143,7 +144,6 @@ function start(m){
     const c=APP==='game'?level&&level.notes:load(key)||(key==='demo'?demoChart():null);
     if(!c){$('msg').textContent='Bài này chưa có nhịp, bấm Ghi nhịp trước.';return}
     notes=c.map(n=>({...n})).sort((a,b)=>a.t-b.t);
-    let at=-1;notes.forEach(n=>{if(n.t-at<=.025)n.t=at;else at=n.t});
     notes.forEach((n,i)=>{const x=notes.slice(i+1).find(m=>m.l===n.l);n.d=Math.max(.08,Math.min(.42,x?(x.t-n.t)*.85:.42))});
   }else notes=[];
   cz=[];
@@ -177,7 +177,7 @@ function finish(){
   const m=mode;mode='';src.onended=null;try{src.stop()}catch(e){}
   if(m==='rec'){
     const bpm=+$('bpm').value;
-    if(bpm>0&&notes.length){
+    if($('snap').checked&&bpm>0&&notes.length){
       const step=30/bpm,a=notes[0].t,seen={};
       notes.forEach(n=>{n.t=a+Math.round((n.t-a)/step)*step;if(n.e)n.e=Math.max(n.t+step,a+Math.round((n.e-a)/step)*step)});
       notes=notes.filter(n=>{const k=n.l+'_'+n.t.toFixed(3);return seen[k]?false:(seen[k]=true)});
@@ -274,15 +274,6 @@ function draw(){
   if(cc&&!cc.fail){
     g.fillStyle=`hsla(${hue},100%,55%,${.14+.1*Math.abs(Math.sin(3.1416*t/beat))})`;g.fillRect(0,0,W,H);
     if(Math.random()<.2)for(let k=0;k<1;k++)parts.push({x:Math.random()*W,y:H,vx:Math.random()*2-1,vy:-12-Math.random()*8,life:1,l:k});
-  }
-  if(mode==='play'){
-    g.fillStyle='#fff';
-    for(let k=1;k<notes.length;k++){
-      const a=notes[k-1],b=notes[k];
-      if(a.t!==b.t||a.done||b.done||a.hold||b.hold)continue;
-      const y=line-(a.t-t)/FALL*line;
-      if(y>-10&&y<H)g.fillRect((Math.min(a.l,b.l)+.5)*w,y-4,Math.abs(a.l-b.l)*w,8);
-    }
   }
   for(let i=0;i<4;i++){
     const col=COL[i];
