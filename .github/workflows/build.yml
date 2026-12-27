@@ -18,7 +18,7 @@ jobs:
           mkdir -p build/www && cd build
           sed -e "s|__APP__|${{ matrix.app }}|" -e "s|__REPO__|$GITHUB_REPOSITORY|" ../app.html > www/index.html
           npm init -y
-          npm i @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor/filesystem@7 @capacitor/share@7
+          npm i @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor/filesystem@7 @capacitor/share@7 @capacitor-community/keep-awake@7
           echo '{"appId":"com.gonhip.${{ matrix.app }}","appName":"${{ matrix.app == 'game' && 'Go Nhip' || 'Tao Nhac' }}","webDir":"www"}' > capacitor.config.json
           npx cap add android
           res=android/app/src/main/res
